@@ -1,0 +1,245 @@
+/* WorkDesk Android — phone layout. Applies only when body.android is set (by android.js). */
+body.android{--navh:58px;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+body.android .app{display:block;height:100vh;height:100dvh;position:relative}
+body.android header{position:fixed;top:0;left:0;right:0;height:52px;padding:0 6px 0 4px;gap:4px;z-index:30}
+body.android .brand,body.android .winctl,body.android .syncpill,body.android .tabs,body.android .sideresize,
+body.android #pinned,body.android #addBookmark,body.android #railFolders,body.android .spacegap,
+body.android #bookmarkList,body.android #bookmarkManage,body.android #webView,body.android #columnsBtn,
+body.android #collapseFolders,body.android #railCompose,body.android #tPrint,body.android .sect:nth-of-type(2){display:none!important}
+body.android .search{flex:1;width:auto;min-width:0}
+body.android .search input{font-size:15px}
+body.android #refresh{display:none}
+body.android .main{position:absolute;top:52px;bottom:var(--navh);left:0;right:0;padding:0;gap:0;overflow:hidden}
+/* bottom navigation (reuses the rail) */
+body.android .spacebar{position:fixed;left:0;right:0;bottom:0;height:var(--navh);flex-direction:row;justify-content:space-around;align-items:center;padding:0 4px;border-right:0;border-top:1px solid var(--line);z-index:30;overflow:hidden;gap:0}
+body.android .spaceitem{flex:1;height:100%;border-radius:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10.5px;gap:2px;position:relative}
+body.android .spaceitem::after{content:attr(data-label);font-size:10.5px;line-height:1}
+body.android .spaceitem[data-tip]::before{display:none!important}
+body.android .spaceitem svg{width:22px;height:22px}
+body.android .spaceitem.active{color:var(--accent,#3b5bdb)}
+/* folder drawer */
+body.android .sidebar{display:flex!important;position:fixed;top:0;bottom:0;left:0;width:82vw;max-width:340px;z-index:60;transform:translateX(-105%);transition:transform .2s ease;box-shadow:none;padding:16px 10px calc(14px + env(safe-area-inset-bottom))}
+body.android .app:not(.folder-collapsed) .sidebar{transform:none;box-shadow:0 0 30px rgba(0,0,0,.35)}
+body.android .scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:55;display:none}
+body.android .app:not(.folder-collapsed)~.scrim{display:block}
+body.android .nav,body.android #folders .nav,body.android #folders>*{min-height:44px}
+/* message list as cards */
+body.android #mailView{padding:0}
+body.android .listhead,body.android .toolbar{flex-wrap:wrap;gap:2px;padding:4px 6px}
+body.android #mailView .toolbar{overflow-x:auto;flex-wrap:nowrap}
+body.android .pager,body.android #firstPage,body.android #lastPage{font-size:12px}
+body.android #subTitle{display:none}
+body.android .pager{margin-left:auto;display:flex;align-items:center;gap:0}
+body.android .pager #pageInfo{margin-right:4px;white-space:nowrap}
+body.android .pager .iconbtn{width:30px}
+/* reading, compose, settings */
+body.android .threadscroll,body.android #settingsView,body.android #composeView{padding-left:8px;padding-right:8px}
+body.android .msgcard{margin-left:0;margin-right:0}
+
+body.android #composeView .row,body.android #composeView .field{flex-wrap:wrap}
+body.android #editor{min-height:40vh}
+body.android .settingsrow{flex-direction:column;align-items:stretch;gap:6px}
+body.android .modal{width:94vw!important;max-width:94vw!important;max-height:88vh;overflow:auto}
+body.android button,body.android .iconbtn{min-height:38px}
+body.android .iconbtn{min-width:38px}
+body.android .toasts{bottom:calc(var(--navh) + 10px)!important}
+/* Calendar + Contacts panels */
+.wdpanel{display:none;position:fixed;top:52px;bottom:var(--navh);left:0;right:0;background:var(--bg,#f6f7fb);z-index:25;flex-direction:column;overflow:hidden}
+.wdpanel.show{display:flex}
+.wdp-head{display:flex;align-items:center;gap:6px;padding:8px 10px;background:var(--panel,#fff);border-bottom:1px solid var(--line)}
+.wdp-head h2{flex:1;margin:0;font-size:18px;font-weight:600}
+.wdp-head button{border:0;background:transparent;color:inherit;font:inherit;padding:6px 10px;border-radius:8px}
+.wdp-head button:active{background:var(--hover)}
+.wdp-body{flex:1;overflow:auto;padding:8px 10px 90px}
+.wdp-msg{text-align:center;padding:40px 18px;color:var(--muted,#667)}
+.wdp-msg button,.wdbtn{margin-top:12px;border:0;background:var(--accent,#3b5bdb);color:#fff;border-radius:20px;padding:10px 20px;font:inherit}
+.wdbtn.ghost{background:transparent;color:inherit;border:1px solid var(--line)}
+.wdbtn.danger{background:#c92a2a}
+.wdfab{position:absolute;right:16px;bottom:16px;width:56px;height:56px;border-radius:28px;border:0;background:var(--accent,#3b5bdb);color:#fff;font-size:30px;line-height:1;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+.calgrid .dow{font-size:11px;color:var(--muted,#667);padding:4px 0}
+.calgrid .day{position:relative;height:44px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:14px;border:0;background:transparent;color:inherit}
+.calgrid .day.out{opacity:.35}
+.calgrid .day.today{font-weight:700;box-shadow:inset 0 0 0 1.5px var(--accent,#3b5bdb)}
+.calgrid .day.sel{background:var(--accent,#3b5bdb);color:#fff}
+.calgrid .day i{display:block;width:5px;height:5px;border-radius:3px;background:var(--accent,#3b5bdb);margin-top:2px;visibility:hidden}
+.calgrid .day.has i{visibility:visible}.calgrid .day.sel i{background:#fff}
+.wdh{font-size:13px;font-weight:600;color:var(--muted,#667);margin:14px 4px 6px}
+.wdcard{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;margin:6px 0;background:var(--panel,#fff);border:1px solid var(--line);border-radius:12px;width:100%;text-align:left;color:inherit;font:inherit}
+.wdcard .bar{width:4px;align-self:stretch;border-radius:2px;background:var(--accent,#3b5bdb);flex:none}
+.wdcard .t{font-weight:600}.wdcard .s{font-size:12.5px;color:var(--muted,#667);margin-top:2px}
+.wdsheetback{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:80;display:flex;align-items:flex-end;justify-content:center}
+.wdsheet{background:var(--panel,#fff);color:inherit;width:100%;max-width:560px;max-height:88vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom))}
+.wdsheet h3{margin:0 0 10px;font-size:18px}
+.wdsheet label{display:block;font-size:12.5px;color:var(--muted,#667);margin:10px 0 3px}
+.wdsheet input:not([type=checkbox]),.wdsheet select,.wdsheet textarea{width:100%;box-sizing:border-box;padding:10px;font:inherit;border:1px solid var(--line);border-radius:10px;background:var(--bg,#fff);color:inherit}
+.wdsheet .chk{display:flex;gap:8px;align-items:center;margin-top:10px;color:inherit;font-size:14px}
+.wdsheet .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.wdsheet a.item,.wdsheet button.item{display:flex;width:100%;gap:10px;align-items:center;padding:12px 4px;border:0;border-bottom:1px solid var(--line);background:transparent;color:inherit;font:inherit;text-align:left;text-decoration:none}
+.wdsearch{width:100%;box-sizing:border-box;padding:10px 14px;border:1px solid var(--line);border-radius:22px;background:var(--panel,#fff);color:inherit;font:inherit;margin-bottom:6px}
+.wdav{width:38px;height:38px;border-radius:19px;background:var(--accentbg,#e8eefc);color:var(--accent,#3b5bdb);display:flex;align-items:center;justify-content:center;font-weight:600;flex:none}
+.wdletter{font-size:12px;font-weight:700;color:var(--accent,#3b5bdb);margin:12px 6px 2px}
+body.android .railsep{display:none}
+body.android .listbar{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;padding:2px 8px 0}
+body.android .titlebox{flex:1;min-width:0}
+body.android .titlebox h1{font-size:17px;line-height:1.1;margin:0}
+body.android .titlebox{display:flex;align-items:baseline;gap:8px}body.android .titlebox .sub{font-size:12px}
+body.android .listactions{order:3;flex:1 0 100%;display:flex;overflow-x:auto;gap:0;padding:0 0 2px;scrollbar-width:none;justify-content:center}
+body.android .listactions>*{flex:none}
+body.android .pager{display:flex;align-items:center;gap:0;font-size:12px}
+body.android .msghead{flex-wrap:wrap;gap:6px}
+body.android .msgwho{flex:1 1 60%;min-width:0;overflow:hidden}
+body.android .msgwho .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+body.android .msgacts{display:none}
+body.android #wdCompose{position:fixed;right:16px;bottom:calc(var(--navh) + 16px);z-index:26;display:none;align-items:center;gap:8px;height:52px;padding:0 20px;border:0;border-radius:26px;background:var(--accent,#3b5bdb);color:#fff;font:inherit;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+body.android #wdCompose.show{display:flex}
+
+/* ================= V1.1 ================= */
+/* Notes removed completely */
+body.android #notesSpace,body.android #notesView,body.android #starSelected,body.android #tPrint,body.android #columnsBtn{display:none!important}
+/* compact message list with avatars and previews */
+body.android table.mail,body.android table.mail tbody{display:block;width:100%}
+body.android table.mail thead,body.android table.mail colgroup{display:none}
+body.android table.mail tr{display:grid;grid-template-columns:38px minmax(0,1fr) auto;grid-template-areas:"av from date" "av subj att";column-gap:10px;row-gap:0;align-items:center;padding:10px 12px 10px 10px;touch-action:pan-y;position:relative;border-bottom:1px solid var(--line);min-height:0}
+body.android table.mail td{display:block;padding:0;border:0;min-width:0;line-height:1.25;height:auto}
+body.android table.mail td.avtd{grid-area:av;align-self:start;margin-top:2px}
+body.android table.mail td:nth-child(2){display:none}
+body.android table.mail td:nth-child(3){grid-area:from;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.android table.mail td:nth-child(4){grid-area:subj;font-size:14px;overflow:hidden}
+body.android table.mail td:nth-child(5){grid-area:date;font-size:12.5px;color:var(--muted,#667);white-space:nowrap}
+body.android table.mail td:nth-child(6){grid-area:att;justify-self:end;color:var(--muted,#667)}
+body.android table.mail td:nth-child(6):empty{display:none}
+body.android table.mail td .sj{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.android table.mail td .pv{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--pvl,2);overflow:hidden;color:var(--muted,#667);font-size:13.5px;line-height:1.25;margin-top:1px;word-break:break-word}
+body.android[data-pv="0"] .pv,body.android .pv:empty{display:none}
+body.android table.mail tr.unread td:nth-child(3),body.android table.mail tr.unread td .sj{font-weight:700;color:inherit}
+body.android table.mail tr.unread td:nth-child(5){color:var(--accent,#3b5bdb);font-weight:600}
+body.android table.mail td.empty{grid-column:1/-1;grid-area:auto;white-space:normal;text-align:center;padding:40px 10px}
+body.android table.mail tr.selected{background:var(--accentbg,#e8eefc)}
+.av{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:16px;position:relative;flex:none}
+.av i{display:none;font-style:normal;font-size:20px}
+tr.selected .av{background:var(--accent,#3b5bdb)!important}tr.selected .av b{display:none}tr.selected .av i{display:block}
+/* icon-only buttons at the bottom of a message and in compose */
+body.android .btnlabel,body.android .msgfoot button{font-size:0!important;gap:0!important;min-width:46px;height:42px;padding:0 12px!important;justify-content:center}
+body.android .btnlabel svg,body.android .msgfoot button svg{width:22px!important;height:22px!important;margin:0}
+body.android .composefoot{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+body.android .composefoot .splitbtn{display:inline-flex}
+body.android .composefoot #attachmentList,body.android .composefoot #composeStatus{font-size:12px}
+body.android .msgfoot{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+/* emails: closer to what other apps show */
+body.android .mail-html{padding:8px 6px;border-radius:6px;overflow-x:hidden;max-width:100%}
+.mail-html a{color:var(--accent,#3b5bdb);text-decoration:underline}
+body.android .mail-html img{max-width:100%}
+body.android .mail-html table{max-width:100%}
+/* account bar in the drawer + settings */
+#wdAcctBar{margin:0 0 10px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.wdacc{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:10px;min-height:44px}
+.wdacc .em{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;flex-direction:column;font-size:14px}
+.wdacc small{color:var(--accent,#3b5bdb);font-size:11px}
+.wdacc.act{background:var(--accentbg,#e8eefc)}
+#wdAcctBar .add{margin:4px 0 0;border:0;background:transparent;color:var(--accent,#3b5bdb);font:inherit;padding:8px 6px;text-align:left;width:100%}
+.wdacc .rm{margin:0;padding:6px 12px}
+#wdOrg .wdbtn{margin-top:0}
+.wdchks{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px}
+.wdchk{display:flex;align-items:center;gap:6px;font-size:14px;min-height:36px}
+/* calendar invitation card */
+.wdinvite{border:1px solid var(--line);border-left:4px solid var(--accent,#3b5bdb);border-radius:12px;background:var(--panel,#fff);color:inherit;padding:12px 14px;margin:0 0 10px}
+.wdinvite .ih{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted,#667)}
+.wdinvite .ih .ic svg{width:18px;height:18px}
+.wdinvite .chip{margin-left:auto;background:var(--accentbg,#e8eefc);color:var(--accent,#3b5bdb);border-radius:10px;padding:2px 10px;font-size:12px;font-weight:600}
+.wdinvite .it{font-size:17px;font-weight:700;margin:6px 0 2px}
+.wdinvite .is{font-size:13.5px;margin-top:2px}
+.wdinvite .iacts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.wdinvite .iacts .wdbtn{margin:0;flex:1 1 90px;padding:10px 8px}
+.wdinvite[data-s="accepted"] [data-r="accepted"],.wdinvite[data-s="tentative"] [data-r="tentative"],.wdinvite[data-s="declined"] [data-r="declined"]{outline:2px solid var(--accent,#3b5bdb);outline-offset:1px}
+
+/* extra-tight list: with no preview the row is just two lines */
+body.android[data-pv="0"] table.mail tr{padding-top:9px;padding-bottom:9px}
+body.android .tablewrap{overscroll-behavior-y:contain}
+.wdPtr{position:fixed;left:50%;transform:translate(-50%,-60px);z-index:40;width:38px;height:38px;border-radius:50%;background:var(--panel,#fff);box-shadow:0 2px 10px rgba(0,0,0,.28);display:flex;align-items:center;justify-content:center;color:var(--accent,#3b5bdb);pointer-events:none;opacity:0;transition:opacity .15s}
+.wdPtr svg{width:20px;height:20px}
+.wdPtr.spin svg{animation:wdspin .8s linear infinite}
+@keyframes wdspin{to{transform:rotate(360deg)}}
+.wdacc .nm{width:100%;margin-top:4px;padding:6px 8px;font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;background:var(--panel,#fff);color:inherit}
+.wdacc .em b{font-weight:600}.wdacc .em small.e{color:var(--muted,#667)}
+
+body.android .msgbody{font-size:15.5px}
+body.android .editor{font-size:15px}
+body.android table.mail tr{background:var(--panel,#fff)}
+body.android table.mail tr.selected{background:var(--accentbg,#e8eefc)}
+body.android table.mail tr.wdswipe{transition:none;will-change:transform;z-index:2}
+body.android table.mail tr.wdback{transition:transform .2s ease-out}
+#wdSwHint{position:fixed;z-index:35;display:none;align-items:center;padding:0 22px;color:#fff;font-weight:600;font-size:14px;gap:8px;pointer-events:none}
+#wdSwHint svg{width:22px;height:22px}
+
+body.android .threadscroll{touch-action:pan-x pan-y}
+.wdp-body{touch-action:pan-x pan-y}
+
+body.android .listactions .iconbtn{width:34px;height:30px;min-height:0;padding:0}
+body.android .listactions .iconbtn svg{width:20px;height:20px}
+body.android .listactions .pick{margin:0 6px}
+body.android .pager .iconbtn{width:30px;height:28px;min-height:0;padding:0}
+
+/* message details: compact, labels on the left */
+body.android .msgmeta{grid-template-columns:auto minmax(0,1fr);gap:2px 10px;padding:6px 14px 8px 14px;font-size:13px;align-items:start}
+body.android .msgmeta .k{text-align:left;font-weight:600;color:var(--muted,#667);padding-top:2px}
+body.android .msgmeta .v{padding-top:1px;line-height:1.35}
+body.android .msgmeta .addr{margin:0 4px 2px 0;padding:0 8px;border-radius:10px;background:var(--accentbg,#e8eefc);color:inherit;line-height:1.5}
+body.android .chip{background:var(--accentbg,#e8eefc);border-color:transparent;color:var(--accent,#3b5bdb)}
+.calsw{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:-1px}
+
+/* ---- settings: accordion, compact rows ---- */
+#settingsView .card.settings>h2{display:none}
+#settingsView .card.settings{padding:4px 10px 10px}
+.wdsec{border-bottom:1px solid var(--line)}
+.wdsec>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;padding:12px 2px;font-size:15px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.wdsec>summary::-webkit-details-marker{display:none}
+.wdsec>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted,#667);border-bottom:2px solid var(--muted,#667);transform:rotate(45deg);margin-right:4px;transition:transform .15s}
+.wdsec[open]>summary::after{transform:rotate(-135deg)}
+.wdsb{padding:0 0 8px}
+.wdsb .settingsrow{padding:7px 0;border:0;border-top:1px solid var(--line);margin:0}
+.wdsb .settingsrow:first-child{border-top:0}
+.wdsb .settingsrow>label{font-size:14px;font-weight:500;margin:0}
+.wdsb .hint{font-size:11.5px;line-height:1.3;margin:1px 0 0;color:var(--muted,#667);font-weight:400}
+.wdsb .settingsrow.inl{flex-direction:row;align-items:center;justify-content:space-between;gap:12px}
+.wdsb .settingsrow.inl>label{flex:1;min-width:0}
+.wdsb .settingsrow.inl>select,.wdsb .settingsrow.inl>input:not([type=checkbox]),.wdsb .settingsrow.inl>.inlinefield{flex:none;max-width:46%;width:auto}
+.wdsb .settingsrow.inl>input[type=checkbox]{flex:none;width:22px;height:22px}
+.wdsb h2,.wdsb h3{font-size:13px;margin:8px 0 2px}
+.wdsb .wdchk{min-height:30px}
+.wdsb .wdacc{padding:6px 8px;margin:4px 0}
+.wdsb .iconpackprev{margin:4px 0}
+.wdsb>p.sub{font-size:11.5px;margin:6px 0 0}
+
+body.android table.mail td:nth-child(6){display:flex;align-items:center;gap:6px}
+body.android table.mail td:nth-child(6) .cnt{margin:0;font-size:11.5px;font-weight:600;min-width:20px;text-align:center;padding:0 6px;line-height:18px;border-radius:9px;background:var(--hover,#eef);color:var(--muted,#667)}
+
+html[data-iconpack=crisp] .ic:not(.favicon){stroke-width:1.75px;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4}
+html[data-iconpack=crisp] .ic path{vector-effect:none}
+
+/* ================= V1.11 ================= */
+/* invite card: the chosen answer is solid and readable */
+.wdinvite[data-s="accepted"] [data-r="accepted"],.wdinvite[data-s="tentative"] [data-r="tentative"],.wdinvite[data-s="declined"] [data-r="declined"]{background:var(--accent,#3b5bdb)!important;color:#fff!important;border-color:var(--accent,#3b5bdb)!important;font-weight:700;outline:0}
+.wdinvite[data-s="declined"] [data-r="declined"]{background:#c92a2a!important;border-color:#c92a2a!important}
+.wdinvite[data-s] .iacts .wdbtn.ghost{color:inherit}
+.wdinvite .chip{background:var(--accentbg,#e8eefc);color:var(--text,#1c2433)}
+/* title moves up beside the search box */
+body.android .listbar .titlebox{display:none}
+body.android #wdTitle{flex:none;max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:17px;font-weight:700;letter-spacing:.2px;text-transform:uppercase;padding:0 4px 0 6px}
+body.android .listbar{padding:0 8px}
+body.android .pager{flex:1 0 100%;justify-content:center;padding:0 0 0}
+body.android .listactions{order:3}
+/* advanced search fits the phone */
+body.android .advsearch{position:fixed;left:8px;right:8px;top:56px;min-width:0;width:auto;max-height:calc(100dvh - 56px - var(--navh) - 16px);overflow-y:auto;box-sizing:border-box;padding:12px 14px;-webkit-overflow-scrolling:touch}
+body.android .advrow{flex-direction:column;align-items:stretch;gap:2px;margin-bottom:10px}
+body.android .advrow>label{width:auto;font-size:12.5px}
+body.android .advrow input,body.android .advrow select{height:38px;font-size:15px;width:100%;box-sizing:border-box}
+body.android .advgroup{gap:8px}
+body.android .advchecks{flex-direction:column;align-items:flex-start;gap:8px;padding-left:0}
+body.android .advfoot{position:sticky;bottom:-12px;background:var(--panel);padding:8px 0 2px;margin-top:6px}
+body.android .advfoot .btnlabel{min-height:40px;padding:0 18px}
+body.android .search{position:relative!important;left:auto!important;transform:none!important}
+body.android .advfoot .btnlabel{font-size:15px!important;min-width:84px;height:40px;padding:0 18px!important}
+
+body.android .wdabout .an{font-size:17px;font-weight:700}
+body.android .wdabout .av2{color:var(--muted);margin:2px 0 8px}
