@@ -53,10 +53,7 @@ import java.util.TimeZone;
 public class MainActivity extends Activity {
     private static final int REQ_PERM = 11, REQ_FILE = 12;
     private WebView web;
-    private Process engine;
     private volatile boolean stopping;
-    private String resolverToken;
-    private int resolverPort;
     private ValueCallback<Uri[]> fileCb;
     private String url, host;
 
@@ -92,7 +89,6 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        startResolver();
         startEngine();
     }
 
@@ -104,99 +100,19 @@ public class MainActivity extends Activity {
 
     private void toast(String m) { Toast.makeText(this, m, Toast.LENGTH_SHORT).show(); }
 
-    // ---------------------------------------------------------------- engine
-    /** Android has no resolv.conf: the engine asks us (127.0.0.1) to resolve host names. */
-    private void startResolver() {
-        resolverToken = Long.toHexString(Double.doubleToLongBits(Math.random())) + Long.toHexString(System.nanoTime());
-        try {
-            final ServerSocket ss = new ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"));
-            resolverPort = ss.getLocalPort();
-            Thread t = new Thread(new Runnable() {
-                public void run() {
-                    while (!stopping) {
-                        try {
-                            final Socket c = ss.accept();
-                            new Thread(new Runnable() { public void run() { answer(c); } }).start();
-                        } catch (Exception e) { return; }
-                    }
-                }
-            });
-            t.setDaemon(true);
-            t.start();
-        } catch (Exception e) { resolverPort = 0; }
-    }
-
-    private void answer(Socket c) {
-        try {
-            c.setSoTimeout(10000);
-            String line = new BufferedReader(new InputStreamReader(c.getInputStream())).readLine();
-            StringBuilder out = new StringBuilder();
-            if (line != null && line.startsWith(resolverToken + " ")) {
-                String h = line.substring(resolverToken.length() + 1).trim();
-                if (h.matches("[A-Za-z0-9._-]{1,253}")) {
-                    for (InetAddress a : InetAddress.getAllByName(h)) out.append(a.getHostAddress()).append(' ');
-                }
-            }
-            out.append('\n');
-            OutputStream o = c.getOutputStream();
-            o.write(out.toString().getBytes("UTF-8"));
-            o.flush();
-        } catch (Exception e) { /* empty answer */ }
-        try { c.close(); } catch (Exception e) { }
-    }
-
-    private File caBundle() throws Exception {
-        File f = new File(getFilesDir(), "cacert.pem");
-        KeyStore ks = KeyStore.getInstance("AndroidCAStore");
-        ks.load(null, null);
-        StringBuilder sb = new StringBuilder();
-        Enumeration<String> en = ks.aliases();
-        while (en.hasMoreElements()) {
-            Certificate c = ks.getCertificate(en.nextElement());
-            if (!(c instanceof X509Certificate)) continue;
-            sb.append("-----BEGIN CERTIFICATE-----\n");
-            sb.append(Base64.encodeToString(c.getEncoded(), Base64.NO_WRAP).replaceAll("(.{64})", "$1\n").trim());
-            sb.append("\n-----END CERTIFICATE-----\n");
-        }
-        FileOutputStream o = new FileOutputStream(f);
-        o.write(sb.toString().getBytes("US-ASCII"));
-        o.close();
-        return f;
-    }
-
+    // ---------------------------------------------------------------- engine (owned by SyncService)
     private void startEngine() {
+        SyncService.boot(this);
         new Thread(new Runnable() {
             public void run() {
-                try {
-                    File home = getFilesDir();
-                    new File(home, "Downloads").mkdirs();
-                    File bin = new File(getApplicationInfo().nativeLibraryDir, "libworkdesk.so");
-                    ProcessBuilder pb = new ProcessBuilder(bin.getAbsolutePath());
-                    Map<String, String> e = pb.environment();
-                    e.put("HOME", home.getAbsolutePath());
-                    e.put("XDG_DATA_HOME", new File(home, "data").getAbsolutePath());
-                    e.put("XDG_CONFIG_HOME", new File(home, "config").getAbsolutePath());
-                    e.put("XDG_CACHE_HOME", getCacheDir().getAbsolutePath());
-                    e.put("WORKDESK_SHELL", "electron");
-                    e.put("WD_RESOLVER", String.valueOf(resolverPort));
-                    e.put("WD_RESOLVER_TOKEN", resolverToken);
-                    try { e.put("SSL_CERT_FILE", caBundle().getAbsolutePath()); } catch (Exception ex) { e.put("SSL_CERT_DIR", "/system/etc/security/cacerts"); }
-                    pb.redirectErrorStream(false);
-                    engine = pb.start();
-                    BufferedReader r = new BufferedReader(new InputStreamReader(engine.getInputStream()));
-                    String line;
-                    while ((line = r.readLine()) != null) {
-                        if (line.startsWith("WD_READY ")) {
-                            JSONObject j = new JSONObject(line.substring(9));
-                            url = j.getString("url");
-                            runOnUiThread(new Runnable() { public void run() { web.loadUrl(url); } });
-                            break;
-                        }
-                    }
-                    if (url == null) fail("The WorkDesk engine did not start.");
-                } catch (final Exception ex) {
-                    fail("Could not start the WorkDesk engine: " + ex);
+                for (int i = 0; i < 120 && !stopping && SyncService.url == null; i++) {
+                    try { Thread.sleep(250); } catch (Exception e) { }
+                    if (i == 40) SyncService.boot(MainActivity.this);
                 }
+                final String u = SyncService.url;
+                if (u == null) { if (!stopping) fail("The WorkDesk engine did not start."); return; }
+                url = u;
+                runOnUiThread(new Runnable() { public void run() { web.loadUrl(u); } });
             }
         }).start();
     }
@@ -211,8 +127,22 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         stopping = true;
-        try { if (engine != null) { engine.getOutputStream().close(); engine.destroy(); } } catch (Exception e) { }
+        SyncService.visible = false;
+        if (!SyncService.enabled(this)) SyncService.shutdown(this);
         super.onDestroy();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        SyncService.visible = true;
+        String cur = SyncService.url;
+        if (cur != null && url != null && !cur.equals(url)) { url = cur; web.loadUrl(cur); }
+        if (web != null) web.evaluateJavascript("window.__resume&&window.__resume()", null);
+    }
+
+    @Override protected void onPause() {
+        SyncService.visible = false;
+        super.onPause();
     }
 
     @Override public void onBackPressed() {
@@ -247,6 +177,55 @@ public class MainActivity extends Activity {
     private String q(String s) { return s == null ? "" : s; }
 
     public class Bridge {
+        @JavascriptInterface public String bgGet() {
+            try {
+                android.content.SharedPreferences p = SyncService.sp(MainActivity.this);
+                JSONObject o = new JSONObject();
+                o.put("enabled", p.getBoolean("enabled", true)).put("interval", p.getInt("interval", 15)).put("notify", p.getBoolean("notify", true));
+                o.put("last", p.getLong("last", 0));
+                o.put("notifPerm", Build.VERSION.SDK_INT < 33 || has("android.permission.POST_NOTIFICATIONS"));
+                boolean bat = true;
+                try { bat = ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()); } catch (Exception e) { }
+                o.put("battery", bat);
+                return o.toString();
+            } catch (Exception e) { return "{}"; }
+        }
+
+        /** {enabled, interval, notify, accounts:[...]} — only the keys present are changed. */
+        @JavascriptInterface public void bgSet(String json) {
+            try {
+                JSONObject j = new JSONObject(json);
+                android.content.SharedPreferences.Editor e = SyncService.sp(MainActivity.this).edit();
+                if (j.has("enabled")) e.putBoolean("enabled", j.getBoolean("enabled"));
+                if (j.has("interval")) e.putInt("interval", Math.max(5, j.getInt("interval")));
+                if (j.has("notify")) e.putBoolean("notify", j.getBoolean("notify"));
+                if (j.has("accounts")) e.putString("accounts", j.getJSONArray("accounts").toString());
+                e.apply();
+                if (j.has("enabled") || j.has("interval")) SyncService.boot(MainActivity.this);
+            } catch (Exception ex) { }
+        }
+
+        /** The mail of this account was opened: drop its new-mail notification. */
+        @JavascriptInterface public void bgClear(String account) {
+            try { SyncService.clearNotif(MainActivity.this, account); } catch (Exception e) { }
+        }
+
+        @JavascriptInterface public void askNotif() {
+            runOnUiThread(new Runnable() { public void run() {
+                if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, REQ_PERM);
+            } });
+        }
+
+        @JavascriptInterface public void batterySettings() {
+            try {
+                Intent i = new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", Uri.parse("package:" + getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception e) {
+                try { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e2) { }
+            }
+        }
+
         @JavascriptInterface public boolean hasPerm(String kind) {
             if ("calendar".equals(kind)) return has(Manifest.permission.READ_CALENDAR) && has(Manifest.permission.WRITE_CALENDAR);
             return has(Manifest.permission.READ_CONTACTS) && has(Manifest.permission.WRITE_CONTACTS);
@@ -466,6 +445,7 @@ public class MainActivity extends Activity {
                 if (f[2] == 1 && f[1] == 0) continue; // organizer's own copy (someone else's calendar on this phone)
                 anyGuest.add(f); anyA.add(acc);
                 if (self.length() > 0 && acc.equals(self)) { mine.add(f); mineA.add(acc); }
+                else if (self.length() > 0 && f[1] == 0 && !hasAttendee(f[0], self)) { anyGuest.remove(anyGuest.size() - 1); anyA.remove(anyA.size() - 1); }
             }
             if (!mine.isEmpty()) { accOut.addAll(mineA); return mine; }
             accOut.addAll(anyA); return anyGuest;
@@ -482,6 +462,14 @@ public class MainActivity extends Activity {
                 return v == 1 ? "accepted" : v == 2 ? "declined" : v == 4 ? "tentative" : v == 3 ? "invited" : "none";
             } catch (Exception e) { }
             return "none";
+        }
+
+        private boolean hasAttendee(long eventId, String email) {
+            try {
+                Cursor c = getContentResolver().query(CalendarContract.Attendees.CONTENT_URI, new String[] { CalendarContract.Attendees.ATTENDEE_EMAIL }, CalendarContract.Attendees.EVENT_ID + "=?", new String[] { String.valueOf(eventId) }, null);
+                if (c != null) { try { while (c.moveToNext()) if (q(c.getString(0)).toLowerCase().equals(email)) return true; } finally { c.close(); } }
+            } catch (Exception e) { }
+            return false;
         }
 
         /** Attendee status of me for one event: reads my attendee row (self or calendar owner), falling back to SELF_ATTENDEE_STATUS. */
@@ -559,8 +547,14 @@ public class MainActivity extends Activity {
                 if (calId < 0) {
                     JSONArray cals = new JSONArray(calCalendars());
                     for (int i = 0; i < cals.length() && calId < 0; i++) { JSONObject o = cals.getJSONObject(i); if (o.optBoolean("writable") && o.optString("account").toLowerCase().equals(self)) calId = o.getLong("id"); }
-                    for (int i = 0; i < cals.length() && calId < 0; i++) { JSONObject o = cals.getJSONObject(i); if (o.optBoolean("writable") && o.optBoolean("google")) calId = o.getLong("id"); }
-                    for (int i = 0; i < cals.length() && calId < 0; i++) { JSONObject o = cals.getJSONObject(i); if (o.optBoolean("writable")) calId = o.getLong("id"); }
+                    if (calId < 0) {
+                        // none of the calendars belongs to the address that received the invitation: let the user choose, never guess
+                        JSONArray opts = new JSONArray();
+                        for (int i = 0; i < cals.length(); i++) { JSONObject o = cals.getJSONObject(i); if (o.optBoolean("writable")) opts.put(o); }
+                        if (opts.length() == 0) { out.put("result", "error"); out.put("msg", "No writable calendar found. Add your Google account in Android Settings > Accounts and turn on Calendar sync."); return out.toString(); }
+                        out.put("result", "choose"); out.put("calendars", opts); out.put("self", self);
+                        return out.toString();
+                    }
                 }
                 if (calId < 0) { out.put("result", "error"); out.put("msg", "No writable calendar found. Add your Google account in Android Settings > Accounts and turn on Calendar sync."); return out.toString(); }
                 boolean all = j.optBoolean("allDay");

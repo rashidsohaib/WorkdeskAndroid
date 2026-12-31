@@ -1,4 +1,4 @@
-/* WorkDesk Android - Design by Rashid 1.0.0 — phone UI glue: accounts, Google Calendar/Contacts, calendar invites, avatars, previews, toolbar settings. */
+/* WorkDesk Android - Design by Rashid 1.2.1 — phone UI glue: accounts, Google Calendar/Contacts, calendar invites, avatars, previews, toolbar settings. */
 (function () {
   var B = window.AndroidBridge; if (!B) return;
   try { localStorage.setItem('maildesk-folder-collapsed', '1'); } catch (e) {}
@@ -42,6 +42,21 @@
       var tt = mk('span', '', ft.textContent, { id: 'wdTitle' }); hdr.insertBefore(tt, srch);
       new MutationObserver(function () { tt.textContent = ft.textContent; }).observe(ft, { childList: true, characterData: true, subtree: true });
     }
+    avatarSwipe();
+    try { var sw = sessionStorage.getItem('wd_switched'); if (sw) { sessionStorage.removeItem('wd_switched'); setTimeout(function () { try { window.wdToast('Switched to ' + sw); } catch (e) {} }, 1200); } } catch (e) {}
+    var hiddenAt = 0;
+    window.__resume = function () {
+      pushAccts();
+      var rb = $('refresh'); if (rb && !rb.disabled && !hiddenAt) { return; }
+      if (rb && !rb.disabled && Date.now() - hiddenAt > 45000) rb.click();
+      hiddenAt = 0;
+    };
+    document.addEventListener('visibilitychange', function () { if (document.hidden) hiddenAt = Date.now(); else window.__resume(); });
+    setTimeout(function () {
+      pushAccts();
+      try { if (B.bgGet && !LS.get('wd_notif_asked', '') && !bgCfg().notifPerm) { LS.set('wd_notif_asked', '1'); B.askNotif(); } } catch (e) {}
+    }, 3500);
+    setInterval(pushAccts, 120000);
     buildCal(); buildCon();
     // avatar tap selects the row
     $('mailRows').addEventListener('click', function (e) {
@@ -57,6 +72,13 @@
     setInterval(function () { var st = window.wdState; if (!st || !st.account) return; var cn = nameOf(st.account) || st.account, an = document.querySelector('#accountBtn .name'), av = $('avatar'); if (an && an.textContent !== cn) an.textContent = cn; if (av && av.textContent !== cn.charAt(0).toUpperCase()) av.textContent = cn.charAt(0).toUpperCase(); }, 1500);
     window.addEventListener('resize', fitAll);
     swipeRows(); pullToRefresh(); pinchZoom();
+    (function () {
+      var dh = document.querySelector('#docView .dochead'); if (!dh || $('docBack')) return;
+      var bb = mk('button', 'iconbtn flat', '\u2190', { id: 'docBack', title: 'Back', type: 'button' });
+      bb.style.cssText = 'font-size:22px;line-height:1;flex:none';
+      bb.onclick = function () { var x = document.querySelector('#tabs .tab.active .tabclose'); if (x) { x.click(); return; } var m = $('backMail'); if (m) m.click(); else { var t = document.querySelector('#tabs .tab'); if (t) t.click(); } };
+      dh.insertBefore(bb, dh.firstChild);
+    })();
     window.__back = back;
   }
 
@@ -157,6 +179,7 @@
     if (!$('app').classList.contains('folder-collapsed')) { closeDrawer(); return true; }
     for (var k in panels) if (panels[k].el.classList.contains('show')) { hidePanels(); $('mailSpace').click(); return true; }
     var modal = document.querySelector('.modalback.show'); if (modal) { var c = $('cancelModal'); if (c) c.click(); return true; }
+    var dv = $('docView'); if (dv && dv.classList.contains('active')) { var dx = document.querySelector('#tabs .tab.active .tabclose'); if (dx) { dx.click(); return true; } var db = $('docBack'); if (db) { db.click(); return true; } }
     var tries = ['backCompose', 'backSettings', 'backMail'];
     for (var i = 0; i < tries.length; i++) { var b = $(tries[i]), v = b && b.closest('.view'); if (v && v.classList.contains('active')) { b.click(); return true; } }
     return false;
@@ -194,6 +217,23 @@
     var st = S(); if (!em || em.toLowerCase() === (st.account || '').toLowerCase()) return;
     st.account = em; st.prefs.accounts = accounts();
     Promise.resolve(window.wdSavePrefs()).then(function () { location.reload(); });
+  }
+  function cycleAcct(dir) {
+    var l = accounts(), st = S(); if (l.length < 2) { try { window.wdToast('Only one account added'); } catch (e) {} return; }
+    var i = 0; l.forEach(function (x, k) { if (x.toLowerCase() === (st.account || '').toLowerCase()) i = k; });
+    var nx = l[(i + dir + l.length) % l.length];
+    try { sessionStorage.setItem('wd_switched', nameOf(nx) || nx); } catch (e) {}
+    switchTo(nx);
+  }
+  function avatarSwipe() {
+    var av = $('avatar'); if (!av || av.__sw) return; av.__sw = 1;
+    var y0 = 0, x0 = 0, done = false, at = 0;
+    av.addEventListener('touchstart', function (e) { var t = e.touches[0]; y0 = t.clientY; x0 = t.clientX; done = false; }, { passive: true });
+    av.addEventListener('touchmove', function (e) {
+      var t = e.touches[0], dy = t.clientY - y0, dx = t.clientX - x0;
+      if (!done && Math.abs(dy) > 28 && Math.abs(dy) > Math.abs(dx) * 1.5) { done = true; at = Date.now(); cycleAcct(dy > 0 ? 1 : -1); }
+    }, { passive: true });
+    av.addEventListener('click', function (e) { if (Date.now() - at < 600) { e.stopPropagation(); e.preventDefault(); } }, true);
   }
   function removeAccount(em) {
     if (!confirm('Remove ' + em + ' from WorkDesk? Its saved app password and the local cache on this phone are deleted. Your mailbox is not changed.')) return;
@@ -247,17 +287,18 @@
   var MSG_BTNS = [['tArchive', 'Archive'], ['tTrash', 'Delete'], ['tSpam', 'Report spam'], ['tUnread', 'Mark unread'], ['tStar', 'Star'], ['tReply', 'Reply'], ['tReplyAll', 'Reply all'], ['tForward', 'Forward'], ['tExpand', 'Expand / collapse all']];
   var DEF_LIST = ['selectAll', 'archive', 'delete', 'markRead', 'markUnread'], DEF_MSG = ['tArchive', 'tTrash', 'tUnread', 'tReply', 'tReplyAll', 'tForward', 'tExpand'];
   function getSel(key, def) { var v = J(LS.get(key, '')); return Array.isArray(v) ? v : def; }
+  function ord(arr) { return arr.map(function (id, i) { return '#' + id + '{order:' + (i + 1) + '}'; }).join(''); }
   function applyPrefs() {
     var hide = [];
     var l = getSel('wd_tb_list', DEF_LIST), m = getSel('wd_tb_msg', DEF_MSG);
     LIST_BTNS.forEach(function (b) { if (l.indexOf(b[0]) < 0) hide.push('#' + b[0]); });
     MSG_BTNS.forEach(function (b) { if (m.indexOf(b[0]) < 0) hide.push('#' + b[0]); });
     var st = $('wdPrefStyle'); if (!st) { st = mk('style', '', '', { id: 'wdPrefStyle' }); document.head.appendChild(st); }
-    st.textContent = (hide.length ? hide.join(',') + '{display:none!important}' : '') + 'body.android{--pvl:' + pvLines() + '}';
+    st.textContent = (hide.length ? hide.join(',') + '{display:none!important}' : '') + ord(l) + ord(m) + 'body.android{--pvl:' + pvLines() + '}';
     document.body.setAttribute('data-pv', pvLines());
   }
   function pvLines() { var n = parseInt(LS.get('wd_pv', '2'), 10); return n >= 0 && n <= 3 ? n : 2; }
-  var SECS = [['acc', 'Accounts & sending'], ['list', 'Message list'], ['tb', 'Toolbar buttons'], ['cal', 'Calendar & contacts'], ['comp', 'Compose & spelling'], ['app', 'Appearance'], ['priv', 'Privacy & storage'], ['about', 'About']];
+  var SECS = [['acc', 'Accounts & sending'], ['bg', 'Background sync & notifications'], ['list', 'Message list'], ['tb', 'Toolbar buttons'], ['cal', 'Calendar & contacts'], ['comp', 'Compose & spelling'], ['app', 'Appearance'], ['priv', 'Privacy & storage'], ['about', 'About']];
   function secOf(txt) {
     txt = txt.toLowerCase();
     if (/load remote images|local header cache/.test(txt)) return 'priv';
@@ -284,7 +325,7 @@
       if (n.tagName === 'DIV' && n.id === 'wdSet') return;
       body[cur].appendChild(n);
     });
-    body.about.innerHTML = '<div class="wdabout"><div class="an">WorkDesk Android - Design by Rashid</div><div class="av2">Version 1.0.0</div><p>Gmail and Yahoo mail with built-in Google Calendar and Google Contacts, for Android.</p><p class="hint">A separate Android project built from the WorkDesk mail engine. Icon pack: Lucide (ISC licence).</p></div>';
+    body.about.innerHTML = '<div class="wdabout"><div class="an">WorkDesk Android - Design by Rashid</div><div class="av2">Version 1.2.1</div><p>Gmail and Yahoo mail with built-in Google Calendar and Google Contacts, for Android.</p><p class="hint">A separate Android project built from the WorkDesk mail engine. Icon pack: Lucide (ISC licence).</p></div>';
     var old = $('wdSet'); if (old) old.remove();
     card.insertBefore(org, card.firstChild); drawSettings();
   }
@@ -300,15 +341,43 @@
     });
     return h;
   }
+  /* ====================================================== background sync */
+  function bgCfg() { try { return JSON.parse(B.bgGet()); } catch (e) { return {}; } }
+  function pushAccts() { try { B.bgSet(JSON.stringify({ accounts: accounts() })); } catch (e) {} }
+  function drawBg() {
+    var e = $('wdDyn-bg'); if (!e || !B.bgGet) return;
+    var c = bgCfg(), last = c.last ? new Date(c.last).toLocaleString() : 'not yet';
+    e.innerHTML = '<div class="settingsrow inl"><label>Keep mail up to date in the background<span class="hint">Downloads new mail while the app is minimised or the screen is off. Shows a small permanent notification.</span></label><input type="checkbox" id="wdBgOn"' + (c.enabled ? ' checked' : '') + '></div>' +
+      '<div class="settingsrow inl"><label>Check every</label><select id="wdBgInt">' + [5, 15, 30, 60].map(function (n) { return '<option value="' + n + '"' + (c.interval === n ? ' selected' : '') + '>' + (n < 60 ? n + ' minutes' : '1 hour') + '</option>'; }).join('') + '</select></div>' +
+      '<div class="settingsrow inl"><label>Notify about new mail</label><input type="checkbox" id="wdBgNot"' + (c.notify ? ' checked' : '') + '></div>' +
+      (c.notifPerm ? '' : '<div style="padding:4px 0"><button class="wdbtn" id="wdBgPerm">Allow notifications…</button></div>') +
+      (c.battery ? '' : '<div style="padding:4px 0"><button class="wdbtn" id="wdBgBat">Allow unrestricted battery use…</button><div class="hint">Recommended: without it Android may pause background checks to save power.</div></div>') +
+      '<div class="hint" style="padding:4px 0">Last background check: ' + last + '</div>';
+    $('wdBgOn').onchange = function () { B.bgSet(JSON.stringify({ enabled: this.checked })); };
+    $('wdBgInt').onchange = function () { B.bgSet(JSON.stringify({ interval: +this.value })); };
+    $('wdBgNot').onchange = function () { B.bgSet(JSON.stringify({ notify: this.checked })); };
+    if ($('wdBgPerm')) $('wdBgPerm').onclick = function () { B.askNotif(); };
+    if ($('wdBgBat')) $('wdBgBat').onclick = function () { B.batterySettings(); };
+  }
   function drawSettings() {
     var box = $('wdOrg'); if (!box) return;
     var l = getSel('wd_tb_list', DEF_LIST), m = getSel('wd_tb_msg', DEF_MSG);
+    var rows = function (grp, arr, all) {
+      var by = {}; all.forEach(function (b) { by[b[0]] = b; });
+      var seq = arr.filter(function (id) { return by[id]; }).concat(all.filter(function (b) { return arr.indexOf(b[0]) < 0; }).map(function (b) { return b[0]; }));
+      return seq.map(function (id, i) {
+        var on = arr.indexOf(id) >= 0;
+        return '<div class="wdrow' + (on ? '' : ' off') + '"><label class="wdchk"><input type="checkbox" data-g="' + grp + '" value="' + id + '"' + (on ? ' checked' : '') + '><span>' + by[id][1] + '</span></label>' +
+          (on ? '<button class="wdmv" data-mv="-1" data-g="' + grp + '" data-id="' + id + '" aria-label="Move up">▲</button><button class="wdmv" data-mv="1" data-g="' + grp + '" data-id="' + id + '" aria-label="Move down">▼</button>' : '') + '</div>';
+      }).join('');
+    };
     var chk = function (grp, arr, b) { return '<label class="wdchk"><input type="checkbox" data-g="' + grp + '" value="' + b[0] + '"' + (arr.indexOf(b[0]) >= 0 ? ' checked' : '') + '><span>' + b[1] + '</span></label>'; };
     var set = function (k, h) { var e = $('wdDyn-' + k); if (e) e.innerHTML = h; };
     set('acc', '<div id="wdAccList">' + acctRows(false) + '</div><div style="padding:6px 0"><button class="wdbtn" id="wdAddAcc">＋ Add account (Gmail / Yahoo)</button></div>');
     set('list', '<div class="settingsrow inl"><label>Preview lines<span class="hint">Lines of each message shown under the subject.</span></label><select id="wdPv">' + [0, 1, 2, 3].map(function (n) { return '<option value="' + n + '"' + (pvLines() === n ? ' selected' : '') + '>' + (n === 0 ? 'None' : n + (n === 1 ? ' line' : ' lines')) + '</option>'; }).join('') + '</select></div>');
     set('cal', '<div class="settingsrow stack"><label>Calendars to display<span class="hint">Untick to hide a calendar in WorkDesk. Your Google account is not changed.</span></label><div id="wdCalList">' + calChoices() + '</div></div>');
-    set('tb', '<div class="settingsrow stack"><label>Message list toolbar</label><div class="wdchks">' + LIST_BTNS.map(function (b) { return chk('list', l, b); }).join('') + '</div></div><div class="settingsrow stack"><label>Reading toolbar</label><div class="wdchks">' + MSG_BTNS.map(function (b) { return chk('msg', m, b); }).join('') + '</div></div>');
+    set('tb', '<div class="settingsrow stack"><label>Message list toolbar<span class="hint">Tick to show; use the arrows to set the order (top = first).</span></label><div class="wdrows">' + rows('list', l, LIST_BTNS) + '</div></div><div class="settingsrow stack"><label>Reading toolbar</label><div class="wdrows">' + rows('msg', m, MSG_BTNS) + '</div></div>');
+    drawBg();
     $('wdAddAcc').onclick = addAccount;
     box.querySelector('#wdAccList').addEventListener('change', function (e) { var i = e.target.closest('.nm'); if (!i) return; setName(i.closest('.wdacc').dataset.em, i.value); });
     box.querySelector('#wdAccList').onclick = function (e) {
@@ -316,6 +385,12 @@
       if (e.target.closest('.rm')) removeAccount(r.dataset.em); else switchTo(r.dataset.em);
     };
     $('wdPv').onchange = function () { LS.set('wd_pv', this.value); applyPrefs(); if (pvLines() > 0 && window.wdState) window.wdListRendered(window.wdState.items || []); };
+    box.onclick = function (e) {
+      var mv = e.target.closest && e.target.closest('.wdmv'); if (!mv) return;
+      var g = mv.dataset.g, key = g === 'list' ? 'wd_tb_list' : 'wd_tb_msg', def = g === 'list' ? DEF_LIST : DEF_MSG, arr = getSel(key, def).slice();
+      var i = arr.indexOf(mv.dataset.id), j = i + (+mv.dataset.mv); if (i < 0 || j < 0 || j >= arr.length) return;
+      var t = arr[i]; arr[i] = arr[j]; arr[j] = t; LS.set(key, JSON.stringify(arr)); applyPrefs(); drawSettings();
+    };
     box.onchange = function (e) {
       var c = e.target; if (c.dataset && c.dataset.cal) {
         var hid; try { hid = JSON.parse(LS.get('wd_cal_off', '[]')) || []; } catch (x) { hid = []; } var id = +c.dataset.cal, i0 = hid.indexOf(id);
@@ -355,7 +430,7 @@
   };
 
   /* ======================================================= email fit */
-  var UZ = parseFloat(LS.get('wd_uz', '1')) || 1;
+  var UZ = 1; try { LS.set('wd_uz', '1'); } catch (e) {}
   function fit(el) {
     el.style.zoom = ''; el.style.overflowX = ''; var cw = el.clientWidth, sw = el.scrollWidth, f = 1;
     if (cw > 0 && sw > cw + 2) f = Math.max(0.35, cw / sw);
@@ -372,12 +447,12 @@
     function setU(u) { UZ = Math.max(0.7, Math.min(3.5, u)); var l = host.querySelectorAll('.mail-html'); for (var i = 0; i < l.length; i++) applyZoom(l[i]); }
     host.addEventListener('touchstart', function (e) {
       if (e.touches.length === 2) { d0 = dist(e); u0 = UZ; }
-      else if (e.touches.length === 1) { var n = Date.now(); if (n - tapT < 280 && !e.target.closest('a,button,input,summary')) { if (Math.abs(UZ - 1) > 0.02) { setU(1); LS.set('wd_uz', '1'); } } tapT = n; }
+      else if (e.touches.length === 1) { var n = Date.now(); if (n - tapT < 280 && !e.target.closest('a,button,input,summary')) { if (Math.abs(UZ - 1) > 0.02) { setU(1); } } tapT = n; }
     }, { passive: true });
     host.addEventListener('touchmove', function (e) {
       if (e.touches.length !== 2 || !d0) return; if (e.cancelable) e.preventDefault(); setU(u0 * dist(e) / d0);
     }, { passive: false });
-    host.addEventListener('touchend', function (e) { if (d0 && e.touches.length < 2) { d0 = 0; LS.set('wd_uz', String(UZ.toFixed(3))); } }, { passive: true });
+    host.addEventListener('touchend', function (e) { if (d0 && e.touches.length < 2) { d0 = 0; } }, { passive: true });
   }
   function fitAll() { var l = document.querySelectorAll('.mail-html'); for (var i = 0; i < l.length; i++) fit(l[i]); }
 
@@ -444,7 +519,20 @@
     L.push('ATTENDEE;PARTSTAT=' + ps + (me.name ? ';CN="' + me.name.replace(/"/g, '') + '"' : '') + ':mailto:' + self, 'END:VEVENT', 'END:VCALENDAR');
     return L.join('\r\n');
   }
+  function chooseCal(cals, self, done) {
+    var old = $('wdCalPick'); if (old) old.remove();
+    var m = mk('div', 'wdpick', '', { id: 'wdCalPick' });
+    m.innerHTML = '<div class="pk"><div class="pt">Which calendar should this go in?</div><div class="ps">None of your calendars belongs to ' + esc(self || 'the address that received this invitation') + '. Pick one; WorkDesk will remember it.</div>' +
+      cals.map(function (c) { return '<button data-id="' + c.id + '"><i style="background:' + esc(c.color || '#888') + '"></i><span><b>' + esc(c.name || '') + '</b><small>' + esc(c.account || 'On this phone') + '</small></span></button>'; }).join('') +
+      '<button class="cx" data-id="">Cancel</button></div>';
+    m.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) { if (e.target === m) m.remove(); return; } m.remove(); if (b.dataset.id) done(+b.dataset.id); });
+    document.body.appendChild(m);
+  }
+  var lastTh = null;
+  var lastClr = '';
   window.wdAfterBody = function (el, detail) {
+    try { var ac = window.wdState && window.wdState.account; if (ac && B.bgClear) B.bgClear(ac); } catch (e) {}
+    try { var th = window.wdState && window.wdState.thread; if (th !== lastTh) { lastTh = th; UZ = 1; } } catch (e) {}
     fit(el.querySelector('.mail-html') || el);
     var imgs = el.querySelectorAll('.mail-html img'); for (var i = 0; i < imgs.length; i++) imgs[i].addEventListener('load', function () { fitAll(); });
     setTimeout(fitAll, 400);
@@ -467,8 +555,9 @@
     card.addEventListener('click', function (e) {
       var b = e.target.closest('[data-r]'); if (!b) return; var st = b.dataset.r;
       var run = function () {
-        var res = J(B.calInvite(JSON.stringify({ uid: ev.uid, title: ev.title || '', start: ev.start.ms, end: (ev.end && ev.end.ms) || 0, allDay: ev.start.allDay, tz: ev.start.tz, location: ev.location || '', description: (ev.description || '') + (ev.org ? '\n\nOrganizer: ' + (ev.org.name || '') + ' <' + ev.org.email + '>' : ''), rrule: ev.rrule || '', status: st, selfEmail: self })));
-        if (!res || res.result === 'error') { toast((res && res.msg) || 'Could not update the calendar.', true); return; }
+        var res = J(B.calInvite(JSON.stringify({ uid: ev.uid, title: ev.title || '', start: ev.start.ms, end: (ev.end && ev.end.ms) || 0, allDay: ev.start.allDay, tz: ev.start.tz, location: ev.location || '', description: (ev.description || '') + (ev.org ? '\n\nOrganizer: ' + (ev.org.name || '') + ' <' + ev.org.email + '>' : ''), rrule: ev.rrule || '', status: st, selfEmail: self, calendarId: (parseInt(LS.get('wd_invcal_' + self, ''), 10) || -1) })));
+        if (res && res.result === 'choose') { chooseCal(res.calendars, self, function (id) { LS.set('wd_invcal_' + self, String(id)); run(); }); return; }
+        if (!res || res.result === 'error') { try { LS.set('wd_invcal_' + self, '-1'); } catch (e) {} toast((res && res.msg) || 'Could not update the calendar.', true); return; }
         set(st); LS.set(key, st);
         var verb0 = { accepted: 'Accepted', tentative: 'Marked tentative', declined: 'Declined' }[st] || 'Updated';
         var msg = { added: 'Added to your calendar', updated: verb0 + ' in your calendar' + (res.where ? ' (' + res.where + ')' : ''), removed: 'Removed from your calendar', none: 'Done' }[res.result] || 'Done';

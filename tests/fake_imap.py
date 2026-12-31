@@ -24,9 +24,18 @@ def mk(i, subject, inline=False):
     m.set_content(f'plain body {i}' if not DEMO else f'Hi Rashid,\n\nThanks for your message about this. Please find the details below and let me know if anything is unclear.\n\nBest regards')
     body_html = f'<p>html body {i}</p>' if not DEMO else f'<p>Hi Rashid,</p><p>Thanks for your message about this. Please find the details below and let me know if anything is unclear.</p><ul><li>Item one is confirmed</li><li>Item two is pending approval</li></ul><p>Best regards,<br><b>{NAMES[(i - 1) % len(NAMES)]}</b></p>'
     if os.environ.get('WD_SIGTEST') and i == 1: body_html = '<p>Hello Ashish</p><ul><li>We discussed this last night</li></ul><p>Cheers - Rashid</p><div data-maildesk-signature="yes" style="margin-top:16px"><p>Rashid Sohaib OLDSIG</p></div>'
+    if os.environ.get('WD_GMAIL') and i == 1:
+        body_html = ('<div dir="ltr"><div style="color:rgb(153,0,0)">Hello Teams</div><div style="color:rgb(153,0,0)"><br></div><ul style="margin-left:15px;color:rgb(153,0,0)">'
+          '<li style="margin-left:15px">We have completed the Migration back to the Singapore CRM Server</li>'
+          '<li style="margin-left:15px">Effective tomorrow - 22 Dec 2026 :<ul style="margin-left:15px"><li style="margin-left:15px">DO NOT connect to the Temporary Server access that was provided earlier last week</li>'
+          '<li style="margin-left:15px">You can access the CXO as usual from <a href="http://101.100.181.72:85/auth/login" target="_blank">http://101.100.181.72:85/auth/login</a></li>'
+          '<li style="margin-left:15px"><b>The IP Address to use AFTER Connecting to the VPN is : 192.168.20.10</b></li></ul></li></ul>'
+          '<div style="color:rgb(153,0,0)">Cheers - Rashid</div><div><font color="#ff0000">Rashid Sohaib</font><br>FACT Software International Pte Ltd<br>Phone : 65-62208832 <a href="https://www.factsoftware.com">www.factsoftware.com</a></div></div>')
     m.add_alternative(body_html + ('<img src="cid:ii_abc">' if inline else ''), subtype='html')
     if inline:
         m.get_payload()[1].add_related(b'\x89PNG\r\n\x1a\n' + b'0' * 300, 'image', 'png', cid='<ii_abc>', disposition='attachment', filename='image.png')
+    if os.environ.get('WD_PDF') and i == 3:
+        m.add_attachment(open('/home/claude/test3.pdf','rb').read(), maintype='application', subtype='pdf', filename='contract.pdf')
     if os.environ.get('WD_RICH') and i in (1, 2):
         return rich(i, m)
     return m.as_bytes()

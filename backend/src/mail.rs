@@ -125,8 +125,8 @@ fn address_summary(value: &str) -> (String, String) {
     (names.join(", "), emails.join(", "))
 }
 
-// Downloaded messages are kept in memory only (never written to disk): opening a message or its attachments
-// afterwards needs no second download from Gmail. The same message under several Gmail labels is stored once.
+// Downloaded messages are kept in memory (and, in the Android build, in the app's private storage): opening a message or its attachments
+// afterwards needs no second download. The same message under several Gmail labels is stored once.
 struct RawCache {
     map: std::collections::HashMap<(String, u32), std::sync::Arc<Vec<u8>>>,
     order: std::collections::VecDeque<(String, u32)>,
@@ -171,36 +171,139 @@ impl RawCache {
     }
 }
 
-pub fn raw_put(folder: &str, uid: u32, raw: &[u8]) {
-    raw_put_id(folder, uid, "", raw);
+// ---- on-disk copy (Android build): messages survive restarts, so they open at once and offline.
+static DISK: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+const DISK_MAX_BYTES: u64 = 400 * 1024 * 1024;
+const DISK_ONE_MAX: usize = 15 * 1024 * 1024;
+
+pub fn disk_init(dir: std::path::PathBuf) {
+    let _ = std::fs::create_dir_all(&dir);
+    *DISK.lock().unwrap_or_else(|p| p.into_inner()) = Some(dir.clone());
+    std::thread::spawn(move || {
+        // keep the newest files within the size budget
+        let mut files: Vec<(std::time::SystemTime, u64, std::path::PathBuf)> = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                if let Ok(md) = e.metadata() {
+                    files.push((md.modified().unwrap_or(std::time::UNIX_EPOCH), md.len(), e.path()));
+                }
+            }
+        }
+        let total: u64 = files.iter().map(|f| f.1).sum();
+        if total > DISK_MAX_BYTES {
+            files.sort_by_key(|f| f.0);
+            let mut t = total;
+            for f in files {
+                if t <= DISK_MAX_BYTES * 3 / 4 {
+                    break;
+                }
+                let _ = std::fs::remove_file(&f.2);
+                t = t.saturating_sub(f.1);
+            }
+        }
+    });
 }
 
-pub fn raw_put_id(folder: &str, uid: u32, msgid: &str, raw: &[u8]) {
+fn disk_key(ck: &str, uid: u32, msgid: &str) -> String {
+    if msgid.is_empty() {
+        format!("{ck}|{uid}")
+    } else {
+        format!("{}|m|{msgid}", ck.split('\u{1}').next().unwrap_or(""))
+    }
+}
+
+fn disk_path(key: &str) -> Option<std::path::PathBuf> {
+    let dir = DISK.lock().unwrap_or_else(|p| p.into_inner()).clone()?;
+    let (mut h1, mut h2) = (0xcbf29ce484222325u64, 0x84222325cbf29ce4u64);
+    for b in key.bytes() {
+        h1 = (h1 ^ b as u64).wrapping_mul(0x100000001b3);
+        h2 = (h2 ^ b as u64).wrapping_mul(0x9e3779b97f4a7c15).rotate_left(5);
+    }
+    Some(dir.join(format!("{h1:016x}{h2:016x}.eml")))
+}
+
+fn disk_write(key: &str, raw: &[u8]) {
+    if raw.len() > DISK_ONE_MAX {
+        return;
+    }
+    let Some(p) = disk_path(key) else { return };
+    if p.exists() {
+        return;
+    }
+    let tmp = p.with_extension("tmp");
+    let mut data = Vec::with_capacity(raw.len() + key.len() + 1);
+    data.extend_from_slice(key.as_bytes());
+    data.push(b'\n');
+    data.extend_from_slice(raw);
+    if std::fs::write(&tmp, &data).is_ok() {
+        let _ = std::fs::rename(&tmp, &p);
+    }
+}
+
+fn disk_read(key: &str) -> Option<Vec<u8>> {
+    let p = disk_path(key)?;
+    let data = std::fs::read(&p).ok()?;
+    let k = key.as_bytes();
+    if data.len() > k.len() && &data[..k.len()] == k && data[k.len()] == b'\n' {
+        Some(data[k.len() + 1..].to_vec())
+    } else {
+        None
+    }
+}
+
+fn disk_has(key: &str) -> bool {
+    disk_path(key).map(|p| p.exists()).unwrap_or(false)
+}
+
+fn disk_clear_scope(scope: &str) {
+    // Removing credentials: forget this account's cached messages (files are named by hash, so clear all when unsure).
+    let _ = scope;
+    if let Some(dir) = DISK.lock().unwrap_or_else(|p| p.into_inner()).clone() {
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
+pub fn raw_put(ck: &str, uid: u32, raw: &[u8]) {
+    raw_put_id(ck, uid, "", raw);
+}
+
+pub fn raw_put_id(ck: &str, uid: u32, msgid: &str, raw: &[u8]) {
     if raw.len() > RAW_ONE_MAX {
         return;
     }
-    with_raw(|c| c.insert((folder.to_string(), uid), std::sync::Arc::new(raw.to_vec()), msgid));
+    disk_write(&disk_key(ck, uid, msgid), raw);
+    with_raw(|c| c.insert((ck.to_string(), uid), std::sync::Arc::new(raw.to_vec()), msgid));
 }
 
-pub fn raw_get(folder: &str, uid: u32) -> Option<std::sync::Arc<Vec<u8>>> {
-    with_raw(|c| c.map.get(&(folder.to_string(), uid)).cloned())
+pub fn raw_get(ck: &str, uid: u32, msgid: &str) -> Option<std::sync::Arc<Vec<u8>>> {
+    if let Some(v) = with_raw(|c| c.map.get(&(ck.to_string(), uid)).cloned()) {
+        return Some(v);
+    }
+    let data = std::sync::Arc::new(disk_read(&disk_key(ck, uid, msgid))?);
+    with_raw(|c| c.insert((ck.to_string(), uid), data.clone(), msgid));
+    Some(data)
 }
 
 /// True when this message (by Gmail message id) is already held under another label; it is then shared, not downloaded again.
-pub fn raw_alias(folder: &str, uid: u32, msgid: &str) -> bool {
+pub fn raw_alias(ck: &str, uid: u32, msgid: &str) -> bool {
     if msgid.is_empty() {
         return false;
     }
-    with_raw(|c| {
+    let mem = with_raw(|c| {
         let Some(src) = c.by_msgid.get(msgid).cloned() else { return false };
         let Some(data) = c.map.get(&src).cloned() else { return false };
-        c.insert((folder.to_string(), uid), data, msgid);
+        c.insert((ck.to_string(), uid), data, msgid);
         true
-    })
+    });
+    mem || disk_has(&disk_key(ck, uid, msgid))
 }
 
-pub fn raw_has(folder: &str, uid: u32) -> bool {
-    with_raw(|c| c.map.contains_key(&(folder.to_string(), uid)))
+pub fn raw_has(ck: &str, uid: u32, msgid: &str) -> bool {
+    with_raw(|c| c.map.contains_key(&(ck.to_string(), uid))) || disk_has(&disk_key(ck, uid, msgid))
 }
 
 pub fn raw_clear() {
@@ -212,26 +315,31 @@ pub fn raw_clear() {
     });
 }
 
-fn full_message(sess: &mut Sess, folder: &str, uid: u32, msgid: &str) -> Result<(Vec<u8>, Vec<String>), String> {
+pub fn raw_clear_disk(scope: &str) {
+    raw_clear();
+    disk_clear_scope(scope);
+}
+
+fn full_message(sess: &mut Sess, folder: &str, ck: &str, uid: u32, msgid: &str) -> Result<(Vec<u8>, Vec<String>), String> {
     sess.select(folder).map_err(err)?;
     let fetched = sess.uid_fetch(uid.to_string(), "(UID FLAGS BODY.PEEK[])").map_err(err)?;
     let m = fetched.iter().next().ok_or("This message no longer exists on the server")?;
     let body = m.body().ok_or("Gmail did not return the message body")?.to_vec();
     let flags = crate::imapx::normalize_flags(&m.flags().iter().map(|f| f.to_string()).collect::<Vec<_>>());
-    raw_put_id(folder, uid, msgid, &body);
+    raw_put_id(ck, uid, msgid, &body);
     Ok((body, flags))
 }
 
 /// Download one message into the memory cache without decoding or marking it read.
-pub fn prefetch(sess: &mut Sess, folder: &str, uid: u32, msgid: &str) -> Result<(), String> {
-    if raw_has(folder, uid) || raw_alias(folder, uid, msgid) {
+pub fn prefetch(sess: &mut Sess, folder: &str, ck: &str, uid: u32, msgid: &str) -> Result<(), String> {
+    if raw_has(ck, uid, msgid) || raw_alias(ck, uid, msgid) {
         return Ok(());
     }
     sess.select(folder).map_err(err)?;
     let fetched = sess.uid_fetch(uid.to_string(), "(UID BODY.PEEK[])").map_err(err)?;
     if let Some(m) = fetched.iter().next() {
         if let Some(b) = m.body() {
-            raw_put_id(folder, uid, msgid, b);
+            raw_put_id(ck, uid, msgid, b);
         }
     }
     Ok(())
@@ -275,8 +383,8 @@ pub fn decode_message(raw: &[u8], folder: &str, uid: u32, thread_id: Option<Stri
 }
 
 /// Download and decode one message. Marks it as read on the server unless `mark_seen` is false.
-pub fn fetch_message(sess: &mut Sess, folder: &str, uid: u32, thread_id: Option<String>, mark_seen: bool, msgid: &str) -> Result<MailDetail, String> {
-    let (raw, mut flags) = full_message(sess, folder, uid, msgid)?;
+pub fn fetch_message(sess: &mut Sess, folder: &str, ck: &str, uid: u32, thread_id: Option<String>, mark_seen: bool, msgid: &str) -> Result<MailDetail, String> {
+    let (raw, mut flags) = full_message(sess, folder, ck, uid, msgid)?;
     if mark_seen && !flags.iter().any(|f| f.eq_ignore_ascii_case("Seen")) {
         sess.uid_store(uid.to_string(), "+FLAGS.SILENT (\\Seen)").map_err(err)?;
         flags.push("Seen".into());
@@ -292,8 +400,8 @@ pub fn attachment_from_raw(raw: &[u8], index: u32) -> Result<AttachmentData, Str
     w.attachments.into_iter().find(|a| a.index == index).ok_or_else(|| "Attachment not found".to_string())
 }
 
-pub fn fetch_attachment(sess: &mut Sess, folder: &str, uid: u32, index: u32) -> Result<AttachmentData, String> {
-    let (raw, _) = full_message(sess, folder, uid, "")?;
+pub fn fetch_attachment(sess: &mut Sess, folder: &str, ck: &str, uid: u32, index: u32) -> Result<AttachmentData, String> {
+    let (raw, _) = full_message(sess, folder, ck, uid, "")?;
     let parsed = mailparse::parse_mail(&raw).map_err(err)?;
     let mut w = Walk { text: String::new(), html: String::new(), attachments: Vec::new(), ics: String::new() };
     walk(&parsed, &mut w, true);
@@ -592,5 +700,27 @@ mod tests {
         let m = build_message(&r, true).unwrap();
         let f = String::from_utf8_lossy(&m.formatted()).to_string();
         assert!(f.contains("text/calendar") && f.contains("method=REPLY"), "{f}");
+    }
+}
+
+#[cfg(test)]
+mod disk_tests {
+    use super::*;
+    #[test]
+    fn disk_cache_survives_memory_clear_and_keeps_accounts_apart() {
+        let dir = std::env::temp_dir().join(format!("wdcache-{}", std::process::id()));
+        disk_init(dir.clone());
+        let (a, b) = ("a@x.com\u{1}INBOX", "b@x.com\u{1}INBOX");
+        raw_put_id(a, 5, "", b"alpha");
+        raw_put_id(b, 5, "", b"beta");
+        raw_put_id(a, 9, "777", b"gamma");
+        raw_clear(); // simulate a restart: memory empty, disk intact
+        assert_eq!(raw_get(a, 5, "").unwrap().as_slice(), b"alpha");
+        assert_eq!(raw_get(b, 5, "").unwrap().as_slice(), b"beta");
+        assert!(raw_has(a, 9, "777"));
+        // same Gmail message under another label shares the file
+        assert_eq!(raw_get("a@x.com\u{1}All Mail", 42, "777").unwrap().as_slice(), b"gamma");
+        assert!(raw_get(a, 6, "").is_none());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

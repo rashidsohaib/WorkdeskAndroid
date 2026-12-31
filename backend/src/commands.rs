@@ -50,6 +50,11 @@ impl Drop for SyncGuard<'_> {
     }
 }
 
+/// Cache key that keeps two accounts' identical folder/uid pairs apart.
+fn ckey(account: &str, folder: &str) -> String {
+    format!("{account}\u{1}{folder}")
+}
+
 fn acct(username: &str) -> String {
     username.trim().to_lowercase()
 }
@@ -153,8 +158,8 @@ fn inflight_busy(folder: &str, uid: u32) -> bool {
 }
 
 /// True when the message is in memory: under this label, or already downloaded under another label of the same Gmail message.
-fn raw_ready(folder: &str, uid: u32, msgid: &str) -> bool {
-    mail::raw_has(folder, uid) || mail::raw_alias(folder, uid, msgid)
+fn raw_ready(ck: &str, uid: u32, msgid: &str) -> bool {
+    mail::raw_has(ck, uid, msgid) || mail::raw_alias(ck, uid, msgid)
 }
 
 // ------------------------------------------------------------------ credentials
@@ -165,7 +170,7 @@ fn save_credentials(username: String, app_password: String) -> Result<(), String
     if !u.contains('@') || p.is_empty() {
         return Err("Enter a valid email address and app password".into());
     }
-    mail::raw_clear();
+    mail::raw_clear_disk(&u);
     details_clear();
     pool_clear();
     crate::vault::set(&u, &p)
@@ -173,7 +178,7 @@ fn save_credentials(username: String, app_password: String) -> Result<(), String
 
 fn delete_credentials(state: State<'_, AppState>, username: String) -> Result<(), String> {
     let a = acct(&username);
-    mail::raw_clear();
+    mail::raw_clear_disk(&a);
     details_clear();
     crate::vault::remove(&a);
     let _ = state.db.clear_account(&a);
@@ -561,12 +566,13 @@ async fn get_message(state: State<'_, AppState>, username: String, folder: Strin
     let msgid = row.as_ref().map(|r| r.gm_msgid.clone()).unwrap_or_default();
     // A background download of this very message may be under way: wait for it rather than fetching it twice.
     let mut waited = 0;
-    while inflight_busy(&folder, uid) && !mail::raw_has(&folder, uid) && waited < 400 {
+    let ck = ckey(&a, &folder);
+    while inflight_busy(&ck, uid) && !mail::raw_has(&ck, uid, &msgid) && waited < 400 {
         std::thread::sleep(std::time::Duration::from_millis(50));
         waited += 1;
     }
-    if raw_ready(&folder, uid, &msgid) {
-        if let Some(raw) = mail::raw_get(&folder, uid) {
+    if raw_ready(&ck, uid, &msgid) {
+        if let Some(raw) = mail::raw_get(&ck, uid, &msgid) {
             let mut flags = row.as_ref().map(|r| r.flags.clone()).unwrap_or_default();
             if let Ok(mut d) = mail::decode_message(&raw, &folder, uid, thread_id.clone(), flags.clone()) {
                 if mark && !has_seen(&flags) {
@@ -579,10 +585,10 @@ async fn get_message(state: State<'_, AppState>, username: String, folder: Strin
             }
         }
     }
-    let claimed = inflight_claim(&folder, uid);
-    let fetched = with_session(&a, |s| mail::fetch_message(s, &folder, uid, thread_id.clone(), mark, &msgid));
+    let claimed = inflight_claim(&ck, uid);
+    let fetched = with_session(&a, |s| mail::fetch_message(s, &folder, &ck, uid, thread_id.clone(), mark, &msgid));
     if claimed {
-        inflight_release(&folder, uid);
+        inflight_release(&ck, uid);
     }
     let detail = fetched?;
     if mark {
@@ -604,7 +610,7 @@ fn prefetch_message(state: State<'_, AppState>, username: String, folder: String
 
 /// Download messages in the background, one after another, on one ready connection.
 fn prefetch_many(a: String, items: Vec<(String, u32, String)>) {
-    let todo: Vec<(String, u32, String)> = items.into_iter().filter(|(f, u, m)| !raw_ready(f, *u, m)).collect();
+    let todo: Vec<(String, u32, String)> = items.into_iter().filter(|(f, u, m)| !raw_ready(&ckey(&a, f), *u, m)).collect();
     if todo.is_empty() || PREFETCH_ACTIVE.load(Ordering::SeqCst) >= 3 {
         return;
     }
@@ -612,11 +618,12 @@ fn prefetch_many(a: String, items: Vec<(String, u32, String)>) {
     std::thread::spawn(move || {
         let _ = with_session(&a, |s| {
             for (folder, uid, msgid) in &todo {
-                if raw_ready(folder, *uid, msgid) || !inflight_claim(folder, *uid) {
+                let ck = ckey(&a, folder);
+                if raw_ready(&ck, *uid, msgid) || !inflight_claim(&ck, *uid) {
                     continue;
                 }
-                let r = mail::prefetch(s, folder, *uid, msgid);
-                inflight_release(folder, *uid);
+                let r = mail::prefetch(s, folder, &ck, *uid, msgid);
+                inflight_release(&ck, *uid);
                 r?;
             }
             Ok(())
@@ -630,7 +637,7 @@ fn prefetch_many(a: String, items: Vec<(String, u32, String)>) {
 static WARM_RUNNING: AtomicBool = AtomicBool::new(false);
 static WARM_AGAIN: AtomicBool = AtomicBool::new(false);
 /// How many of the newest messages of each of Inbox, Sent Mail and All Mail are downloaded into memory.
-const WARM_COUNT: usize = 500;
+const WARM_COUNT: usize = 150;
 const WARM_ONE_MAX: u32 = 15 * 1024 * 1024;
 
 fn warm_once(app: &AppHandle, a: &str) {
@@ -648,7 +655,8 @@ fn warm_once(app: &AppHandle, a: &str) {
         let Ok(rows) = st.db.recent_uids(a, &folder, WARM_COUNT) else { continue };
         let mut need: Vec<(u32, String)> = Vec::new();
         for (uid, size, _thrid, msgid) in rows {
-            if size > WARM_ONE_MAX || mail::raw_has(&folder, uid) || mail::raw_alias(&folder, uid, &msgid) {
+            let ck = ckey(a, &folder);
+            if size > WARM_ONE_MAX || mail::raw_has(&ck, uid, &msgid) || mail::raw_alias(&ck, uid, &msgid) {
                 continue;
             }
             need.push((uid, msgid));
@@ -676,7 +684,7 @@ fn warm_once(app: &AppHandle, a: &str) {
             for m in fetched.iter() {
                 if let (Some(uid), Some(body)) = (m.uid, m.body()) {
                     let msgid = chunk.iter().find(|c| c.0 == uid).map(|c| c.1.as_str()).unwrap_or("");
-                    mail::raw_put_id(&folder, uid, msgid, body);
+                    mail::raw_put_id(&ckey(a, &folder), uid, msgid, body);
                 }
             }
             std::thread::sleep(std::time::Duration::from_millis(40));
@@ -760,13 +768,16 @@ async fn add_to_inbox(state: State<'_, AppState>, username: String, refs: Vec<Ms
     r
 }
 
-async fn get_attachment(username: String, folder: String, uid: u32, index: u32) -> Result<AttachmentData, String> {
-    if let Some(raw) = mail::raw_get(&folder, uid) {
+async fn get_attachment(state: State<'_, AppState>, username: String, folder: String, uid: u32, index: u32) -> Result<AttachmentData, String> {
+    let a = acct(&username);
+    let ck = ckey(&a, &folder);
+    let msgid = state.db.rows_for_uids(&a, &folder, &[uid]).ok().and_then(|r| r.first().map(|m| m.gm_msgid.clone())).unwrap_or_default();
+    if let Some(raw) = mail::raw_get(&ck, uid, &msgid) {
         if let Ok(a) = mail::attachment_from_raw(&raw, index) {
             return Ok(a);
         }
     }
-    with_session(&acct(&username), |s| mail::fetch_attachment(s, &folder, uid, index))
+    with_session(&a, |s| mail::fetch_attachment(s, &folder, &ck, uid, index))
 }
 
 async fn set_flag(state: State<'_, AppState>, username: String, refs: Vec<MsgRef>, flag: String, enabled: bool) -> Result<(), String> {
@@ -1731,7 +1742,7 @@ pub fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         "folder_validity" => out(block_on(folder_validity(st(), arg(&a, "username")?, arg(&a, "folder")?))?),
         "discard_draft" => out(block_on(discard_draft(st(), arg(&a, "username")?, arg(&a, "folder")?, arg(&a, "uid")?, arg::<Option<u32>>(&a, "validity")?))?),
         "add_to_inbox" => out(block_on(add_to_inbox(st(), arg(&a, "username")?, arg(&a, "refs")?))?),
-        "get_attachment" => out(block_on(get_attachment(arg(&a, "username")?, arg(&a, "folder")?, arg(&a, "uid")?, arg(&a, "index")?))?),
+        "get_attachment" => out(block_on(get_attachment(st(), arg(&a, "username")?, arg(&a, "folder")?, arg(&a, "uid")?, arg(&a, "index")?))?),
         "set_flag" => out(block_on(set_flag(st(), arg(&a, "username")?, arg(&a, "refs")?, arg(&a, "flag")?, arg(&a, "enabled")?))?),
         "move_messages" => out(block_on(move_messages(st(), arg(&a, "username")?, arg(&a, "refs")?, arg(&a, "target")?))?),
         "delete_forever" => out(block_on(delete_forever(st(), arg(&a, "username")?, arg(&a, "refs")?))?),

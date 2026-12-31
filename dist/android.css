@@ -90,7 +90,8 @@ body.android .pager{display:flex;align-items:center;gap:0;font-size:12px}
 body.android .msghead{flex-wrap:wrap;gap:6px}
 body.android .msgwho{flex:1 1 60%;min-width:0;overflow:hidden}
 body.android .msgwho .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
-body.android .msgacts{display:none}
+body.android .msgacts{display:flex;flex:0 0 100%;justify-content:flex-end;gap:2px;order:9;border-top:1px solid var(--line);padding-top:2px;margin-top:2px}
+body.android .msgacts .iconbtn{width:44px;height:38px}
 body.android #wdCompose{position:fixed;right:16px;bottom:calc(var(--navh) + 16px);z-index:26;display:none;align-items:center;gap:8px;height:52px;padding:0 20px;border:0;border-radius:26px;background:var(--accent,#3b5bdb);color:#fff;font:inherit;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 body.android #wdCompose.show{display:flex}
 
@@ -128,7 +129,10 @@ body.android .composefoot #attachmentList,body.android .composefoot #composeStat
 body.android .msgfoot{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
 /* emails: closer to what other apps show */
 body.android .mail-html{padding:8px 6px;border-radius:6px;overflow-x:hidden;max-width:100%}
-.mail-html a{color:var(--accent,#3b5bdb);text-decoration:underline}
+:where(.mail-html) a{color:var(--accent,#3b5bdb);text-decoration:underline}
+:where(body.android .mail-html){line-height:1.45}
+:where(body.android .mail-html) :where(ul,ol){padding-left:22px}
+:where(body.android .mail-html) li{margin-top:1px}
 body.android .mail-html img{max-width:100%}
 body.android .mail-html table{max-width:100%}
 /* account bar in the drawer + settings */
@@ -243,3 +247,50 @@ body.android .advfoot .btnlabel{font-size:15px!important;min-width:84px;height:4
 
 body.android .wdabout .an{font-size:17px;font-weight:700}
 body.android .wdabout .av2{color:var(--muted);margin:2px 0 8px}
+
+/* V1.1.0 toolbar order rows + hidden separators */
+body.android .listactions .sep,body.android .threadhead .sep{display:none}
+body.android #backMail{order:-1}
+body.android .wdrows{display:flex;flex-direction:column;gap:2px;width:100%}
+body.android .wdrow{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line);padding:2px 0}
+body.android .wdrow .wdchk{flex:1;margin:0}
+body.android .wdrow.off{opacity:.55}
+body.android .wdmv{width:38px;height:34px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font-size:13px}
+
+#wdCalPick{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+#wdCalPick .pk{background:var(--panel,#fff);color:var(--text,#111);width:100%;max-height:75vh;overflow:auto;border-radius:16px 16px 0 0;padding:14px 14px 20px}
+#wdCalPick .pt{font-weight:700;font-size:17px}#wdCalPick .ps{color:var(--muted,#667);font-size:13px;margin:4px 0 10px}
+#wdCalPick button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 6px;border:0;border-bottom:1px solid var(--line,#ddd);background:none;color:inherit;font:inherit}
+#wdCalPick button i{width:14px;height:14px;border-radius:50%;flex:none}#wdCalPick button small{display:block;color:var(--muted,#667);font-size:12px}
+#wdCalPick .cx{justify-content:center;font-weight:600;border:0}
+
+/* V1.1.5 compose: the whole message (From/To/Subject, toolbar, body) scrolls as one page */
+body.android #composeView.active{overflow-y:auto;overflow-x:hidden;display:block;-webkit-overflow-scrolling:touch;padding-bottom:0}
+body.android #composeView .pagehead{margin-bottom:6px}
+body.android #composeView .composecard{overflow:visible;flex:none;min-height:0;display:block}
+body.android #composeView .composecard>.rt-toolbar{position:sticky;top:0;z-index:6}
+body.android #composeView #editor{overflow:visible;min-height:55vh;flex:none}
+body.android #composeView .composefoot{position:sticky;bottom:0;z-index:6;background:var(--panel);border-top:1px solid var(--line);padding:6px 8px}
+body.android:has(#composeView.active){--navh:0px}
+body.android:has(#composeView.active) .spacebar{display:none}
+
+/* v1.2.0 document / PDF viewer on phones */
+body.android #docView .dochead{flex-wrap:wrap;row-gap:2px;padding:4px 6px}
+body.android #docView .doctitle{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.android #docView .annbar{order:10;flex:1 0 100%;overflow-x:auto;overflow-y:hidden;border-right:0;margin:0;padding:0 0 2px;white-space:nowrap;-webkit-overflow-scrolling:touch}
+body.android #docView .annbar>*{flex:none}
+body.android #docView .docscroll{touch-action:pan-x pan-y pinch-zoom;-webkit-overflow-scrolling:touch;padding:6px;overscroll-behavior:contain}
+body.android #docView canvas.ann{touch-action:pan-x pan-y pinch-zoom}
+body.android #docView [data-tool=pen] canvas.ann,body.android #docView [data-tool=hl] canvas.ann{touch-action:none}
+body.android .ann-text{font-size:max(16px,1em)}
+
+/* v1.2.1 viewer header: two rows */
+body.android #docView .dochead{flex-wrap:wrap;gap:0 1px;padding:2px 4px}
+body.android #docView .dochead>.iconbtn,body.android #docView .annbar .iconbtn{width:31px;height:31px;min-width:0;padding:0;flex:none;display:inline-flex;align-items:center;justify-content:center}
+body.android #docView .dochead svg,body.android #docView .annbar svg{width:17px;height:17px}
+body.android #docView #docBack{font-size:20px}
+body.android #docView .docctl,body.android #docView #docZoomLabel{font-size:12px;flex:none;min-width:0;padding:0 2px}
+body.android #docView .doctitle{font-size:14px}
+body.android #docView .annbar{gap:0}
+body.android #docView #annColor{width:26px;height:26px;padding:0;flex:none}
+body.android #docView #annSize{height:28px;font-size:12px;padding:0 2px;max-width:58px;flex:none}

@@ -64,6 +64,7 @@ pub fn run() {
         Err(e) => return notify(&e),
     };
     let _ = std::fs::create_dir_all(&data);
+    mail::disk_init(data.join("msgcache"));
     // Started by the Electron shell (WorkDesk Chrome v2): the shell owns the window and single-instance lock.
     let shell = std::env::var("WORKDESK_SHELL").map(|v| v == "electron").unwrap_or(false);
     if !shell && raise_running(&data) {
